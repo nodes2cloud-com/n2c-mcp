@@ -1,9 +1,18 @@
 name: Release
 
 # Publishes to npm (trusted publishing, with provenance) and then to the
-# official MCP Registry, on a version tag. Runs in the protected `release`
-# environment: restrict it to `v*` tags and add a required reviewer, so no
-# push alone can publish. See SETUP.md.
+# official MCP Registry, on a version tag. Both jobs run in the `release`
+# environment, which is restricted to `v*` tags. It has NO required reviewer
+# today, so pushing a `v*` tag publishes immediately: add one under
+# Settings → Environments → release if a second person should approve.
+#
+# Setup this workflow relies on:
+# - npm: n2c-mcp's trusted publisher is this repo + workflow + `release`
+#   environment (no NPM_TOKEN).
+# - MCP Registry: environment secret MCP_REGISTRY_PRIVATE_KEY holds the HEX
+#   Ed25519 private key (not the PEM file) printed by
+#   scripts/registry-dns-key.sh, whose public half is the
+#   `v=MCPv1; k=ed25519; p=…` TXT record at the apex of nodes2cloud.com.
 on:
   push:
     tags: ["v*"]
