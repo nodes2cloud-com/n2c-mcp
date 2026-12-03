@@ -85,12 +85,12 @@ With a token, the installer writes it into the client's config file in plain tex
 
 ## What an agent can do
 
-The server provides 28 tools, plus one tool per workflow you deploy with an **MCP Tool** trigger:
+The server provides 29 tools, plus one tool per workflow you deploy with an **MCP Tool** trigger:
 
 - **Author:** search the node catalogue and read exact node schemas; create, update, validate (optionally returning the compiled Worker code) and archive workflows.
 - **Set up:** check what a deploy still needs, send you one link to connect missing services (agents never handle your secrets), and verify a saved connection.
 - **Deploy:** deploy, list versions, read any version's graph, and roll back. Each deploy is recompiled on the server from the saved graph.
-- **Run and observe:** run a deployed workflow; list and inspect runs; pause, resume, terminate or send an event to a durable run; read deployment status (telemetry, Cloudflare's own invocation counts, drift) and logs.
+- **Run and observe:** run a deployed workflow; list and inspect runs; pause, resume, terminate or send an event to a durable run; read deployment status (telemetry, Cloudflare's own invocation counts, drift), metrics and logs.
 - **Use your workflows as tools:** call any workflow you deployed with an MCP Tool trigger.
 
 The full list, with every argument schema, is in the [docs](https://docs.nodes2cloud.com/docs/getting-started/mcp) and the [server card](https://api.nodes2cloud.com/.well-known/mcp/server-card.json).

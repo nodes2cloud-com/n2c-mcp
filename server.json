@@ -3,7 +3,7 @@
   "name": "com.nodes2cloud/mcp",
   "title": "Nodes2Cloud",
   "description": "Build, validate and deploy workflows as Cloudflare Workers in your own account, with approval.",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "websiteUrl": "https://docs.nodes2cloud.com/docs/getting-started/mcp",
   "repository": {
     "url": "https://github.com/nodes2cloud-com/n2c-mcp",
@@ -30,7 +30,7 @@
     {
       "registryType": "npm",
       "identifier": "n2c-mcp",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "transport": {
         "type": "stdio"
       },

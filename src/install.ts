@@ -26,6 +26,14 @@ type ConfigStep = Extract<SetupStep, { kind: "config" }>;
 
 const TOKEN_PREFIX = "n2c_pat_";
 const TOKEN_PROMPT = `Enter your Nodes2Cloud Personal Access Token (${TOKEN_PREFIX}...): `;
+/**
+ * The shape Nodes2Cloud issues: `n2c_pat_` + a UUID's 32 hex digits without dashes
+ * (n2c-api `apps/api/src/routes/mcp-tokens.ts`). Anything else, such as the docs'
+ * `n2c_pat_...` placeholder, would be written into the config and fail every call.
+ */
+const TOKEN_PATTERN = /^n2c_pat_[0-9a-f]{32}$/;
+const TOKEN_HELP =
+  "Create one in Nodes2Cloud under Integrations → Headless & CI Tokens, or skip the token: clients that support it sign in through the browser (OAuth).";
 
 // --- Pure helpers (exported for tests) ---------------------------------------
 
@@ -177,6 +185,19 @@ export function defaultScope(steps: SetupStep[], osName: OsName): Scope | undefi
   if (findWritable(steps, "user", osName)) return "user";
   if (findWritable(steps, "project", osName)) return "project";
   return undefined;
+}
+
+/**
+ * Why `token` can't be a Nodes2Cloud Personal Access Token, or undefined when it can.
+ * Never quotes the token: the message may end up in a terminal log or CI output.
+ */
+export function tokenProblem(token: string): string | undefined {
+  if (TOKEN_PATTERN.test(token)) return undefined;
+  if (!token.startsWith(TOKEN_PREFIX)) return `It must start with ${TOKEN_PREFIX}.`;
+  if (/\.\.\.|…|[<>{}[\]]|your|token|x{4,}/i.test(token.slice(TOKEN_PREFIX.length))) {
+    return "It looks like the placeholder from the docs, not a real token.";
+  }
+  return `A token is ${TOKEN_PREFIX} followed by 32 hexadecimal characters (0-9, a-f).`;
 }
 
 /** OAuth when the client can do it and no token was given; a given token wins if usable. */
@@ -396,10 +417,31 @@ async function chooseFromMenu(prompter: Prompter, opts: Options): Promise<Select
 async function resolveToken(
   prompter: Prompter,
   supplied: string | undefined,
+  interactive: boolean,
 ): Promise<string | undefined> {
+  if (!supplied && !interactive) {
+    // An agent or a CI job runs this with no terminal: a prompt would read an empty stdin and
+    // look like success to whoever runs it. Fail loudly instead, before anything is written.
+    console.error(
+      [
+        "No Personal Access Token, and no terminal to ask for one. Nothing was written.",
+        `Set N2C_API_KEY (or pass --key ${TOKEN_PREFIX}...) and run again.`,
+        TOKEN_HELP,
+        "Run with --list to see which clients sign in through the browser.",
+      ].join("\n"),
+    );
+    return undefined;
+  }
   const token = (supplied || (await prompter.secret(TOKEN_PROMPT))).trim();
-  if (!token.startsWith(TOKEN_PREFIX)) {
-    console.error(`Invalid API key format. Must start with ${TOKEN_PREFIX}`);
+  if (!token) {
+    console.error(`No token entered. Nothing was written.\n${TOKEN_HELP}`);
+    return undefined;
+  }
+  const problem = tokenProblem(token);
+  if (problem) {
+    console.error(
+      `That is not a Nodes2Cloud Personal Access Token. ${problem} Nothing was written.\n${TOKEN_HELP}`,
+    );
     return undefined;
   }
   return token;
@@ -463,7 +505,11 @@ function writeConfig(step: ConfigStep, filePath: string, restrict: boolean): voi
   else fs.writeFileSync(filePath, output);
 }
 
-async function install(argv: string[], prompter: Prompter): Promise<number> {
+async function install(
+  argv: string[],
+  prompter: Prompter,
+  interactive: boolean = Boolean(process.stdin.isTTY),
+): Promise<number> {
   const osName = currentOs();
   const isPrint = argv.includes("--print") || argv.includes("--dry-run");
 
@@ -530,7 +576,7 @@ async function install(argv: string[], prompter: Prompter): Promise<number> {
 
   // 2. Generic stdio proxy entry: always a token, always printed.
   if ("generic" in selection) {
-    const token = await resolveToken(prompter, suppliedToken);
+    const token = await resolveToken(prompter, suppliedToken, interactive);
     if (!token) return 1;
     const ctx = setupContext({ url, token, os: osName });
     console.log("\nAdd the following configuration to your client:\n");
@@ -547,7 +593,7 @@ async function install(argv: string[], prompter: Prompter): Promise<number> {
   }
   let token: string | undefined;
   if (mode === "token") {
-    token = await resolveToken(prompter, suppliedToken);
+    token = await resolveToken(prompter, suppliedToken, interactive);
     if (!token) return 1;
   } else if (suppliedToken) {
     console.log(`${client.label} can't use a token here; it signs in through the browser.\n`);

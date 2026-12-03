@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { BUNDLED_SERVER_CARD } from "../dist/bundled-card.js";
 import { parseResponseBody } from "../dist/proxy.js";
 import { CLI_VERSION } from "../dist/version.js";
 
@@ -292,6 +293,19 @@ describe("packaging", () => {
   it("reports the same version as package.json", () => {
     const pkg = JSON.parse(readFileSync(path.resolve("package.json"), "utf-8"));
     assert.equal(CLI_VERSION, pkg.version);
+  });
+
+  it("pins server.json to the package version (the release workflow checks the tag against it)", () => {
+    const pkg = JSON.parse(readFileSync(path.resolve("package.json"), "utf-8"));
+    const server = JSON.parse(readFileSync(path.resolve("server.json"), "utf-8"));
+    assert.equal(server.version, pkg.version);
+    assert.equal(server.packages[0].version, pkg.version);
+  });
+
+  it("states the bundled card's tool count in the README", () => {
+    const readme = readFileSync(path.resolve("README.md"), "utf-8");
+    const count = BUNDLED_SERVER_CARD.tools.length;
+    assert.match(readme, new RegExp(`provides ${count} tools`));
   });
 
   it("parses plain JSON, batches and multi-line SSE events", () => {

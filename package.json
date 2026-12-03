@@ -1,6 +1,6 @@
 {
   "name": "n2c-mcp",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "mcpName": "com.nodes2cloud/mcp",
   "description": "Nodes2Cloud MCP server: let coding agents build, validate and deploy Cloudflare Workers workflows in your own Cloudflare account.",
   "license": "Apache-2.0",

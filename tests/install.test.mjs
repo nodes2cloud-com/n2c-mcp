@@ -20,9 +20,10 @@ const scriptPath = path.resolve("dist/index.js");
  * of blocking, and without any token from the caller's environment.
  */
 function runInstall(args, { home, cwd, env: extraEnv } = {}) {
-  const env = { ...process.env, ...extraEnv };
+  const env = { ...process.env };
   delete env.N2C_API_KEY;
   delete env.N2C_SESSION_TOKEN;
+  Object.assign(env, extraEnv);
   if (home) {
     env.HOME = home;
     env.USERPROFILE = home;
@@ -169,35 +170,52 @@ N2C_API_KEY = "new_pat"
 
 describe("n2c-mcp install CLI", () => {
   it("--client 11 prints the generic proxy config with the trimmed token", () => {
-    const { status, out } = runInstall(["--key", "  n2c_pat_trimtest123  ", "--client", "11"]);
+    const { status, out } = runInstall([
+      "--key",
+      "  n2c_pat_7472696d746573743132330000000000  ",
+      "--client",
+      "11",
+    ]);
     assert.equal(status, 0);
-    assert.ok(out.includes("n2c_pat_trimtest123"));
-    assert.ok(!out.includes("  n2c_pat_trimtest123  "));
+    assert.ok(out.includes("n2c_pat_7472696d746573743132330000000000"));
+    assert.ok(!out.includes("  n2c_pat_7472696d746573743132330000000000  "));
     assert.ok(out.includes('"mcpServers"'));
     assert.ok(out.includes('"command"'));
   });
 
   it("prints Zed context_servers with the token in headers for client 6", () => {
-    const { status, out } = runInstall(["--key", "n2c_pat_zedtest", "--client", "6", "--print"]);
+    const { status, out } = runInstall([
+      "--key",
+      "n2c_pat_7a656474657374000000000000000000",
+      "--client",
+      "6",
+      "--print",
+    ]);
     assert.equal(status, 0);
     assert.ok(out.includes('"context_servers"'));
     assert.ok(out.includes('"headers"'));
-    assert.ok(out.includes("Bearer n2c_pat_zedtest"));
+    assert.ok(out.includes("Bearer n2c_pat_7a656474657374000000000000000000"));
   });
 
   it("prints VS Code servers over http for client 8", () => {
-    const { status, out } = runInstall(["--key", "n2c_pat_vscodetest", "--client", "8", "--print"]);
+    const { status, out } = runInstall([
+      "--key",
+      "n2c_pat_7673636f646574657374000000000000",
+      "--client",
+      "8",
+      "--print",
+    ]);
     assert.equal(status, 0);
     assert.ok(out.includes('"servers"'));
     assert.ok(out.includes('"type": "http"'));
     assert.ok(!out.includes('"type": "stdio"'));
-    assert.ok(out.includes("n2c_pat_vscodetest"));
+    assert.ok(out.includes("n2c_pat_7673636f646574657374000000000000"));
   });
 
   it("prints OpenCode remote mcp for client 10", () => {
     const { status, out } = runInstall([
       "--key",
-      "n2c_pat_opencodetest",
+      "n2c_pat_6f70656e636f64657465737400000000",
       "--client",
       "10",
       "--print",
@@ -205,7 +223,7 @@ describe("n2c-mcp install CLI", () => {
     assert.equal(status, 0);
     assert.ok(out.includes('"mcp": {'));
     assert.ok(out.includes('"type": "remote"'));
-    assert.ok(out.includes("n2c_pat_opencodetest"));
+    assert.ok(out.includes("n2c_pat_6f70656e636f64657465737400000000"));
   });
 
   it("--client kiro --print uses OAuth: prints the url and never asks for a token", () => {
@@ -237,9 +255,74 @@ describe("n2c-mcp install CLI", () => {
   });
 
   it("--client 1 without a token fails instead of waiting on stdin", () => {
-    const { status, err } = runInstall(["--client", "1", "--print"]);
+    const { status, out, err } = runInstall(["--client", "1", "--print"]);
     assert.equal(status, 1);
-    assert.ok(err.includes("Must start with n2c_pat_"));
+    assert.ok(err.includes("no terminal to ask for one"));
+    assert.ok(err.includes("Nothing was written"));
+    assert.ok(!out.includes("Enter your Nodes2Cloud Personal Access Token"));
+  });
+
+  it("without a terminal or a token, fails non-zero and writes nothing", () => {
+    const home = tempHome();
+    try {
+      for (const args of [
+        ["--client", "1"],
+        ["--client", "11"],
+        ["--client", "1", "--scope", "user"],
+      ]) {
+        const { status, err } = runInstall(args, { home, cwd: home });
+        assert.equal(status, 1, `${args.join(" ")} exits 1`);
+        assert.ok(err.includes("N2C_API_KEY"), `${args.join(" ")} names the alternative`);
+      }
+      assert.deepEqual(fs.readdirSync(home), []);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  for (const placeholder of [
+    "n2c_pat_...",
+    "n2c_pat_…",
+    "n2c_pat_YOUR_TOKEN",
+    "n2c_pat_<token>",
+    "<token>",
+    "...",
+    "n2c_pat_abc123",
+    "n2c_pat_0123456789abcdef0123456789abcdeg",
+    "n2c_pat_0123456789abcdef0123456789abcdef0",
+  ]) {
+    it(`rejects ${JSON.stringify(placeholder)} without writing or echoing it`, () => {
+      const home = tempHome();
+      try {
+        const { status, out, err } = runInstall(["--client", "1", "--key", placeholder], {
+          home,
+          cwd: home,
+        });
+        assert.equal(status, 1);
+        assert.ok(err.includes("not a Nodes2Cloud Personal Access Token"));
+        assert.ok(!out.includes("Installed"));
+        assert.ok(!`${out}${err}`.includes(placeholder));
+        assert.deepEqual(fs.readdirSync(home), []);
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it("rejects a placeholder from N2C_API_KEY too", () => {
+    const home = tempHome();
+    try {
+      const { status, err } = runInstall(["--client", "1"], {
+        home,
+        cwd: home,
+        env: { N2C_API_KEY: "n2c_pat_..." },
+      });
+      assert.equal(status, 1);
+      assert.ok(err.includes("placeholder"));
+      assert.deepEqual(fs.readdirSync(home), []);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("--list includes listed clients and leaves low-confidence ones out", () => {
@@ -299,16 +382,21 @@ command = "other"
 `,
       );
       for (let run = 0; run < 2; run++) {
-        const { status, out } = runInstall(["--client", "codex", "--key", "n2c_pat_codextest"], {
-          home,
-          cwd: home,
-        });
+        const { status, out } = runInstall(
+          ["--client", "codex", "--key", "n2c_pat_636f6465787465737400000000000000"],
+          {
+            home,
+            cwd: home,
+          },
+        );
         assert.equal(status, 0, out);
       }
       const written = fs.readFileSync(file, "utf-8");
       assert.equal((written.match(/^\[mcp_servers\.nodes2cloud\]$/gm) || []).length, 1);
       assert.ok(written.includes(`url = "https://api.nodes2cloud.com/mcp"`));
-      assert.ok(written.includes(`Authorization = "Bearer n2c_pat_codextest"`));
+      assert.ok(
+        written.includes(`Authorization = "Bearer n2c_pat_636f6465787465737400000000000000"`),
+      );
       assert.ok(!written.includes("n2c_pat_old"));
       assert.ok(!written.includes("[mcp_servers.nodes2cloud.env]"));
       assert.ok(written.includes(`model = "gpt-5"`));
@@ -324,16 +412,19 @@ command = "other"
   it("--client 4 writes the project's .cursor/mcp.json", () => {
     const home = tempHome();
     try {
-      const { status, out } = runInstall(["--client", "4", "--key", "n2c_pat_cursortest"], {
-        home,
-        cwd: home,
-      });
+      const { status, out } = runInstall(
+        ["--client", "4", "--key", "n2c_pat_637572736f7274657374000000000000"],
+        {
+          home,
+          cwd: home,
+        },
+      );
       assert.equal(status, 0, out);
       const file = path.join(fs.realpathSync(home), ".cursor", "mcp.json");
       const written = JSON.parse(fs.readFileSync(file, "utf-8"));
       assert.equal(
         written.mcpServers.nodes2cloud.headers.Authorization,
-        "Bearer n2c_pat_cursortest",
+        "Bearer n2c_pat_637572736f7274657374000000000000",
       );
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
@@ -351,10 +442,13 @@ describe("token safety (L14)", () => {
   it("refuses to write a token into a project file git would commit, writing nothing", () => {
     const dir = gitRepo();
     try {
-      const { status, err } = runInstall(["--client", "4", "--key", "n2c_pat_leaktest"], {
-        home: dir,
-        cwd: dir,
-      });
+      const { status, err } = runInstall(
+        ["--client", "4", "--key", "n2c_pat_6c65616b746573740000000000000000"],
+        {
+          home: dir,
+          cwd: dir,
+        },
+      );
       assert.equal(status, 1);
       assert.match(err, /could be committed/);
       assert.match(err, /\.gitignore/);
@@ -369,7 +463,7 @@ describe("token safety (L14)", () => {
     const forced = gitRepo();
     try {
       fs.writeFileSync(path.join(ignored, ".gitignore"), ".cursor/\n");
-      const a = runInstall(["--client", "4", "--key", "n2c_pat_ignoredtest"], {
+      const a = runInstall(["--client", "4", "--key", "n2c_pat_69676e6f726564746573740000000000"], {
         home: ignored,
         cwd: ignored,
       });
@@ -377,7 +471,13 @@ describe("token safety (L14)", () => {
       assert.ok(fs.existsSync(path.join(ignored, ".cursor", "mcp.json")));
 
       const b = runInstall(
-        ["--client", "4", "--key", "n2c_pat_forcedtest", "--allow-project-token"],
+        [
+          "--client",
+          "4",
+          "--key",
+          "n2c_pat_666f7263656474657374000000000000",
+          "--allow-project-token",
+        ],
         { home: forced, cwd: forced },
       );
       assert.equal(b.status, 0, b.err);
@@ -393,11 +493,14 @@ describe("token safety (L14)", () => {
     // A PATH with no git on it: the .git folder is there, but nothing can check the ignore rules.
     const emptyBin = fs.mkdtempSync(path.join(os.tmpdir(), "n2c-mcp-nogit-"));
     try {
-      const { status, err } = runInstall(["--client", "4", "--key", "n2c_pat_nogittest"], {
-        home: dir,
-        cwd: dir,
-        env: { PATH: emptyBin, Path: emptyBin },
-      });
+      const { status, err } = runInstall(
+        ["--client", "4", "--key", "n2c_pat_6e6f6769747465737400000000000000"],
+        {
+          home: dir,
+          cwd: dir,
+          env: { PATH: emptyBin, Path: emptyBin },
+        },
+      );
       assert.equal(status, 1);
       assert.match(err, /git could not confirm/);
       assert.ok(!fs.existsSync(path.join(dir, ".cursor", "mcp.json")));
@@ -413,10 +516,13 @@ describe("token safety (L14)", () => {
     try {
       fs.writeFileSync(path.join(dir, ".gitignore"), ".cursor/\n");
       fs.symlinkSync(outside, path.join(dir, ".cursor"), "dir");
-      const { status, err } = runInstall(["--client", "4", "--key", "n2c_pat_symlinktest"], {
-        home: dir,
-        cwd: dir,
-      });
+      const { status, err } = runInstall(
+        ["--client", "4", "--key", "n2c_pat_73796d6c696e6b746573740000000000"],
+        {
+          home: dir,
+          cwd: dir,
+        },
+      );
       assert.equal(status, 1);
       assert.match(err, /symlink points it outside this project/);
       assert.ok(!fs.existsSync(path.join(outside, "mcp.json")));
@@ -436,18 +542,28 @@ describe("token safety (L14)", () => {
       const before = fs.statSync(file).ino;
       const fd = fs.openSync(file, "r"); // a reader that opened the file earlier
       try {
-        const { status, out } = runInstall(["--client", "codex", "--key", "n2c_pat_atomictest"], {
-          home,
-          cwd: home,
-        });
+        const { status, out } = runInstall(
+          ["--client", "codex", "--key", "n2c_pat_61746f6d696374657374000000000000"],
+          {
+            home,
+            cwd: home,
+          },
+        );
         assert.equal(status, 0, out);
         const held = Buffer.alloc(4096);
         const n = fs.readSync(fd, held, 0, held.length, 0);
-        assert.ok(!held.subarray(0, n).toString("utf-8").includes("n2c_pat_atomictest"));
+        assert.ok(
+          !held
+            .subarray(0, n)
+            .toString("utf-8")
+            .includes("n2c_pat_61746f6d696374657374000000000000"),
+        );
       } finally {
         fs.closeSync(fd);
       }
-      assert.ok(fs.readFileSync(file, "utf-8").includes("n2c_pat_atomictest"));
+      assert.ok(
+        fs.readFileSync(file, "utf-8").includes("n2c_pat_61746f6d696374657374000000000000"),
+      );
       if (process.platform !== "win32") {
         assert.notEqual(fs.statSync(file).ino, before);
         assert.equal(fs.statSync(file).mode & 0o777, 0o600);
@@ -471,13 +587,18 @@ describe("token safety (L14)", () => {
       fs.mkdirSync(path.join(home, ".codex"));
       const link = path.join(home, ".codex", "config.toml");
       fs.symlinkSync(real, link);
-      const { status, out } = runInstall(["--client", "codex", "--key", "n2c_pat_linktest"], {
-        home,
-        cwd: home,
-      });
+      const { status, out } = runInstall(
+        ["--client", "codex", "--key", "n2c_pat_6c696e6b746573740000000000000000"],
+        {
+          home,
+          cwd: home,
+        },
+      );
       assert.equal(status, 0, out);
       assert.ok(fs.lstatSync(link).isSymbolicLink());
-      assert.ok(fs.readFileSync(real, "utf-8").includes("n2c_pat_linktest"));
+      assert.ok(
+        fs.readFileSync(real, "utf-8").includes("n2c_pat_6c696e6b746573740000000000000000"),
+      );
       assert.equal(fs.statSync(real).mode & 0o777, 0o600);
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
@@ -485,7 +606,12 @@ describe("token safety (L14)", () => {
   });
 
   it("warns that a token on the command line stays in shell history", () => {
-    const { status, out } = runInstall(["--key", "n2c_pat_argvtest", "--client", "11"]);
+    const { status, out } = runInstall([
+      "--key",
+      "n2c_pat_61726776746573740000000000000000",
+      "--client",
+      "11",
+    ]);
     assert.equal(status, 0);
     assert.match(out, /shell history/);
   });
